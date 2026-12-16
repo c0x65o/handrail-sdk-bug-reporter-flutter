@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import 'handrail_reporter_update.dart';
+
 typedef HandrailProfileKeyProvider = Future<String?> Function();
 typedef HandrailUsernameProvider = Future<String?> Function();
 typedef HandrailReporterEmailProvider = Future<String?> Function();
@@ -125,6 +127,7 @@ class HandrailBugReporterConfig {
     this.apiBaseUrl = defaultHandrailBugReportApiBaseUrl,
     this.endpointPath,
     this.appFlavor,
+    this.updateProvider,
     this.commitSha,
     this.enabled = true,
     this.allowProductionReporting = true,
@@ -165,6 +168,9 @@ class HandrailBugReporterConfig {
   final String reportToken;
   final String? endpointPath;
   final String? appFlavor;
+
+  /// Override for distributors with verified, tester-specific availability.
+  final Future<HandrailReporterUpdate?> Function()? updateProvider;
   final String? commitSha;
   final bool enabled;
   final bool allowProductionReporting;

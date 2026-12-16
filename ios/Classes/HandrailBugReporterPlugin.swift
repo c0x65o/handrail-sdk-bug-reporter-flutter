@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import StoreKit
 import ObjectiveC.runtime
 
 public class HandrailBugReporterPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
@@ -18,9 +19,74 @@ public class HandrailBugReporterPlugin: NSObject, FlutterPlugin, FlutterStreamHa
       binaryMessenger: registrar.messenger()
     )
     let instance = HandrailBugReporterPlugin()
+    let updates = FlutterMethodChannel(name: "dev.handrail/bug_reporter/update",
+                                      binaryMessenger: registrar.messenger())
+    updates.setMethodCallHandler(instance.checkUpdate)
     channel.setStreamHandler(instance)
     screenshotChannel.setMethodCallHandler(instance.handle)
     installShakeHook()
+  }
+
+  // StoreKit uses ISO 3166-1 alpha-3 and the storefront lookup uses alpha-2.
+  private static let regions = """
+    ABWAW AFGAF AGOAO AIAAI ALAAX ALBAL ANDAD AREAE ARGAR ARMAM ASMAS ATAAQ ATFTF ATGAG AUSAU
+    AUTAT AZEAZ BDIBI BELBE BENBJ BESBQ BFABF BGDBD BGRBG BHRBH BHSBS BIHBA BLMBL BLRBY BLZBZ
+    BMUBM BOLBO BRABR BRBBB BRNBN BTNBT BVTBV BWABW CAFCF CANCA CCKCC CHECH CHLCL CHNCN CIVCI
+    CMRCM CODCD COGCG COKCK COLCO COMKM CPVCV CRICR CUBCU CUWCW CXRCX CYMKY CYPCY CZECZ DEUDE
+    DJIDJ DMADM DNKDK DOMDO DZADZ ECUEC EGYEG ERIER ESHEH ESPES ESTEE ETHET FINFI FJIFJ FLKFK
+    FRAFR FROFO FSMFM GABGA GBRGB GEOGE GGYGG GHAGH GIBGI GINGN GLPGP GMBGM GNBGW GNQGQ GRCGR
+    GRDGD GRLGL GTMGT GUFGF GUMGU GUYGY HKGHK HMDHM HNDHN HRVHR HTIHT HUNHU IDNID IMNIM INDIN
+    IOTIO IRLIE IRNIR IRQIQ ISLIS ISRIL ITAIT JAMJM JEYJE JORJO JPNJP KAZKZ KENKE KGZKG KHMKH
+    KIRKI KNAKN KORKR KWTKW LAOLA LBNLB LBRLR LBYLY LCALC LIELI LKALK LSOLS LTULT LUXLU LVALV
+    MACMO MAFMF MARMA MCOMC MDAMD MDGMG MDVMV MEXMX MHLMH MKDMK MLIML MLTMT MMRMM MNEME MNGMN
+    MNPMP MOZMZ MRTMR MSRMS MTQMQ MUSMU MWIMW MYSMY MYTYT NAMNA NCLNC NERNE NFKNF NGANG NICNI
+    NIUNU NLDNL NORNO NPLNP NRUNR NZLNZ OMNOM PAKPK PANPA PCNPN PERPE PHLPH PLWPW PNGPG POLPL
+    PRIPR PRKKP PRTPT PRYPY PSEPS PYFPF QATQA REURE ROURO RUSRU RWARW SAUSA SDNSD SENSN SGPSG
+    SGSGS SHNSH SJMSJ SLBSB SLESL SLVSV SMRSM SOMSO SPMPM SRBRS SSDSS STPST SURSR SVKSK SVNSI
+    SWESE SWZSZ SXMSX SYCSC SYRSY TCATC TCDTD TGOTG THATH TJKTJ TKLTK TKMTM TLSTL TONTO TTOTT
+    TUNTN TURTR TUVTV TWNTW TZATZ UGAUG UKRUA UMIUM URYUY USAUS UZBUZ VATVA VCTVC VENVE VGBVG
+    VIRVI VNMVN VUTVU WLFWF WSMWS YEMYE ZAFZA ZMBZM ZWEZW
+    """.split(whereSeparator: { $0.isWhitespace })
+
+  private func checkUpdate(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    if call.method == "open" {
+      guard let args = call.arguments as? [String: String], let id = args["id"],
+            let number = Int(id), number > 0,
+            let url = URL(string: "https://apps.apple.com/app/id\(number)") else {
+        result(false)
+        return
+      }
+      UIApplication.shared.open(url, options: [:]) { result($0) }
+      return
+    }
+    // A sandbox/TestFlight receipt cannot establish access to another beta.
+    guard call.method == "available", #available(iOS 13.0, *),
+          let receipt = Bundle.main.appStoreReceiptURL, receipt.lastPathComponent == "receipt",
+          FileManager.default.fileExists(atPath: receipt.path),
+          let region = SKPaymentQueue.default().storefront?.countryCode,
+          let country = Self.regions.first(where: { $0.prefix(3) == region })?.suffix(2),
+          let bundle = Bundle.main.bundleIdentifier,
+          let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(bundle)&country=\(country)") else {
+      result(nil)
+      return
+    }
+    let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)
+    URLSession.shared.dataTask(with: request) { data, response, _ in
+      DispatchQueue.main.async {
+        guard let data = data, (response as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let apps = json["results"] as? [[String: Any]], apps.count == 1,
+              let app = apps.first, app["bundleId"] as? String == bundle,
+              let minimum = app["minimumOsVersion"] as? String,
+              UIDevice.current.systemVersion.compare(minimum, options: .numeric) != .orderedAscending,
+              let version = app["version"] as? String,
+              let id = app["trackId"] as? NSNumber else {
+          result(nil)
+          return
+        }
+        result(["version": version, "id": id.stringValue])
+      }
+    }.resume()
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {

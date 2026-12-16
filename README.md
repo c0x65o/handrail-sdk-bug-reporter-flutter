@@ -186,3 +186,17 @@ so Sentry or app-local handlers keep their current behavior.
 Verified policy discovery exposes `HandrailBugAutomationPolicy.allUsersHistory`
 (default false). Only literal server opt-in plus verified identity sets it true.
 Verified users can open Report history in the reporter sheet. The SDK checks the current session and policy before each read. The server controls who can answer each clarification.
+
+### Older version warning
+
+Opening a report checks Play's offer to this installation or the public
+App Store listing in the installed app's storefront. Handrail matches it to a
+released build of the same app, platform, flavor and environment. Missing
+evidence, network errors and timeouts leave the normal report sheet available.
+The update action opens the store. Submit Bug Anyway opens the regular form
+and includes the offered build in metadata for the Bugs list.
+
+For channels such as TestFlight, supply HandrailBugReporterConfig.updateProvider
+only when your distributor can verify current availability for the individual
+tester and open that channel. Return null for unknown access or pending review.
+The SDK never infers TestFlight membership from a sandbox receipt.

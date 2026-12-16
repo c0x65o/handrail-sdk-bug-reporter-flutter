@@ -9,6 +9,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
+import 'package:package_info_plus/package_info_plus.dart';
+import 'handrail_reporter_update.dart';
 import 'handrail_app_build_metadata.dart';
 import 'handrail_bug_automation_policy.dart';
 import 'handrail_bug_impact.dart';
@@ -350,6 +352,7 @@ class _HandrailBugReporterState extends State<HandrailBugReporter>
     _opening = true;
     try {
       final appBrightness = Theme.of(targetContext).brightness;
+      final updateCheck = _checkUpdate();
       final screenshot = await _captureScreenshot().timeout(
         const Duration(milliseconds: 750),
         onTimeout: () => const _ScreenshotCaptureResult.failure(
@@ -360,6 +363,10 @@ class _HandrailBugReporterState extends State<HandrailBugReporter>
         return const HandrailBugReporterOpenResult.blocked(
           'Bug reporter closed before the report sheet could open.',
         );
+      }
+      final update = await updateCheck;
+      if (!mounted || !targetContext.mounted) {
+        return const HandrailBugReporterOpenResult.blocked('Reporter closed.');
       }
       await showModalBottomSheet<void>(
         context: targetContext,
@@ -372,6 +379,7 @@ class _HandrailBugReporterState extends State<HandrailBugReporter>
         elevation: 0,
         builder: (context) {
           return _ReportSheet(
+            update: update,
             config: widget.config,
             screenshotBase64: screenshot.base64,
             screenshotFilename: screenshot.filename,
@@ -395,6 +403,22 @@ class _HandrailBugReporterState extends State<HandrailBugReporter>
       );
     } finally {
       _opening = false;
+    }
+  }
+
+  Future<_UpdateNotice?> _checkUpdate() async {
+    if (kIsWeb && widget.config.updateProvider == null) return null;
+    try {
+      final installed = await PackageInfo.fromPlatform().timeout(
+        const Duration(milliseconds: 500),
+      );
+      final offer = await HandrailReporterUpdate.check(
+        widget.config,
+        installed,
+      );
+      return offer == null ? null : _UpdateNotice(installed, offer);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -547,8 +571,16 @@ class _ScreenshotCaptureResult {
   final String? mimeType;
 }
 
+class _UpdateNotice {
+  const _UpdateNotice(this.installed, this.offer);
+  final PackageInfo installed;
+  final HandrailReporterUpdate offer;
+}
+
 class _ReportSheet extends StatefulWidget {
+  final _UpdateNotice? update;
   const _ReportSheet({
+    required this.update,
     required this.config,
     required this.screenshotBase64,
     required this.screenshotFilename,
@@ -725,6 +757,10 @@ class _ReportSheetState extends State<_ReportSheet> {
         HandrailBugReportPayload.fromConfig(
           config: widget.config,
           draft: HandrailBugReportDraft(
+            metadata: {
+              if (widget.update case final update?)
+                'available_build_at_submission': update.offer.build,
+            },
             title: _buildTitle(_descriptionController.text),
             description: _descriptionController.text.trim(),
             impact: _impact,
@@ -789,7 +825,34 @@ class _ReportSheetState extends State<_ReportSheet> {
     return _showReportForm ? _buildFormStep(context) : _buildIntroStep(context);
   }
 
+  Future<void> _openStore() async {
+    try {
+      if (await widget.update!.offer.openStore().timeout(
+            const Duration(seconds: 3),
+          )) return;
+    } catch (_) {
+      // Keep the sheet usable when a store link cannot open.
+    }
+    if (mounted)
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not open the store. You can still submit a bug.',
+          ),
+        ),
+      );
+  }
+
   Widget _buildIntroStep(BuildContext context) {
+    final update = widget.update;
+    final sameVersion =
+        update != null && update.offer.version == update.installed.version;
+    final current = sameVersion
+        ? '${update.installed.version} (${update.installed.buildNumber})'
+        : update?.installed.version;
+    final latest = sameVersion
+        ? '${update.offer.version} (${update.offer.build})'
+        : update?.offer.version;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final colors = _ReportSheetColors.of(context);
     return Padding(
@@ -807,14 +870,16 @@ class _ReportSheetState extends State<_ReportSheet> {
             ),
           ],
         ),
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Report a bug?',
+                update == null
+                    ? 'Report a bug?'
+                    : "You're using an older version.",
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: colors.onSurface,
@@ -822,7 +887,9 @@ class _ReportSheetState extends State<_ReportSheet> {
               ),
               const SizedBox(height: 18),
               Text(
-                "If something isn't working correctly, you can report it to help improve this app.",
+                update == null
+                    ? "If something isn't working correctly, you can report it to help improve this app."
+                    : "You're currently using version $current. The latest version is $latest.\n\nYour issue may already be fixed. We recommend updating the app and trying again before submitting a bug.",
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       color: colors.onSurfaceMuted,
                       height: 1.25,
@@ -837,15 +904,25 @@ class _ReportSheetState extends State<_ReportSheet> {
                     foregroundColor: colors.onPrimaryButton,
                     shape: const StadiumBorder(),
                   ),
-                  onPressed: () => setState(() {
-                    _showReportForm = true;
-                  }),
-                  child: const Text(
-                    'Report bug',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  onPressed: update != null
+                      ? _openStore
+                      : () => setState(() {
+                            _showReportForm = true;
+                          }),
+                  child: Text(
+                    update != null ? 'Update App' : 'Report bug',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
+              if (update != null)
+                TextButton(
+                  onPressed: () => setState(() => _showReportForm = true),
+                  child: const Text('Submit Bug Anyway'),
+                ),
               if (_automationPolicy?.identityVerified == true)
                 TextButton(
                   child: const Text('Report history'),
@@ -1322,10 +1399,9 @@ class _ScreenshotUnavailable extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'The report can still be sent without a screenshot.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: muted,
-                    height: 1.25,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: muted, height: 1.25),
             ),
           ],
         ),
@@ -1357,11 +1433,7 @@ class _ScreenshotPreview extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         child: AspectRatio(
           aspectRatio: 9 / 19.5,
-          child: Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-          ),
+          child: Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true),
         ),
       ),
     );

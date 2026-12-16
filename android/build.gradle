@@ -34,3 +34,7 @@ android {
         minSdk 24
     }
 }
+
+dependencies {
+    implementation 'com.google.android.play:app-update:2.1.0'
+}

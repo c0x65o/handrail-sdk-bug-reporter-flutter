@@ -60,10 +60,22 @@ class HandrailBugReportClient {
   final bool _ownsClient;
   final bool _useBearerToken;
 
-  Uri get endpoint => _mobileBugReportsEndpoint(
-        _apiBaseUrl,
-        endpointPath: _endpointPath,
-      );
+  Uri get endpoint =>
+      _mobileBugReportsEndpoint(_apiBaseUrl, endpointPath: _endpointPath);
+
+  Future<Map<String, dynamic>?> lookupUpdate(Map<String, String> query) async {
+    final response = await _httpClient
+        .get(
+          endpoint.replace(
+            path: '${endpoint.path.replaceFirst(RegExp(r'/+$'), '')}/update',
+            queryParameters: query,
+          ),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 2));
+    if (response.statusCode != 200) return null;
+    return jsonDecode(response.body) as Map<String, dynamic>?;
+  }
 
   Future<HandrailBugAutomationPolicy?> loadPolicy({
     required String projectId,
