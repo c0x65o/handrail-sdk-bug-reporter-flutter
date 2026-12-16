@@ -31,6 +31,7 @@ class HandrailBugReportDraft {
     this.source,
     this.metadata = const <String, Object?>{},
     this.screenshotBase64,
+    this.attachments = const [],
     this.screenshotFilename,
     this.screenshotMimeType,
     this.screenshotCaptureError,
@@ -50,6 +51,7 @@ class HandrailBugReportDraft {
   final String? source;
   final Map<String, Object?> metadata;
   final String? screenshotBase64;
+  final List<Map<String, String>> attachments;
   final String? screenshotFilename;
   final String? screenshotMimeType;
   final String? screenshotCaptureError;
@@ -93,6 +95,7 @@ class HandrailBugReportPayload {
     this.impact,
     @Deprecated('Use impact. Legacy labels and sev1..sev4 remain accepted.')
     this.severity,
+    this.attachments = const [],
     this.screenshotFilename,
     this.screenshotMimeType,
     this.screenshotCaptureError,
@@ -137,6 +140,7 @@ class HandrailBugReportPayload {
       reporterAssertion: reporterAssertion,
       username: _firstNonBlankNullable(username, config.username),
       screenshotBase64: draft.screenshotBase64,
+      attachments: draft.attachments,
       screenshotFilename: draft.screenshotFilename,
       screenshotMimeType: draft.screenshotMimeType,
       screenshotCaptureError: draft.screenshotCaptureError,
@@ -171,6 +175,7 @@ class HandrailBugReportPayload {
   final HandrailReporterAssertion? reporterAssertion;
   final String? username;
   final String? screenshotBase64;
+  final List<Map<String, String>> attachments;
   final String? screenshotFilename;
   final String? screenshotMimeType;
   final String? screenshotCaptureError;
@@ -202,6 +207,7 @@ class HandrailBugReportPayload {
       'profile_key': profileKey,
       if (reporterAssertion?.isUsable == true)
         'reporter_assertion': reporterAssertion!.toJson(),
+      if (attachments.isNotEmpty) 'attachments': attachments,
       'screenshot_base64': screenshotBase64,
       'screenshot_filename': screenshotFilename,
       'screenshot_mime_type': screenshotMimeType,

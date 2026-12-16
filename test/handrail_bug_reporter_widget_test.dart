@@ -1,12 +1,45 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handrail_bug_reporter/handrail_bug_reporter.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
+final class _ZipFile extends PlatformFile {
+  @override
+  String get name => 'logs.zip';
+  @override
+  Future<int> length() async => 22;
+  @override
+  Future<Uint8List> readAsBytes() async =>
+      base64Decode('UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==');
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AttachmentPicker extends FilePickerPlatform {
+  @override
+  Future<List<PlatformFile>> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    expect(allowedExtensions, contains('zip'));
+    return [_ZipFile(), _ZipFile()];
+  }
+}
 
 const _config = HandrailBugReporterConfig(
   projectSlug: 'handrail',
@@ -413,6 +446,15 @@ void main() {
       'The dark mode report sheet looks wrong.',
     );
     await tester.pump();
+    final originalPicker = FilePickerPlatform.instance;
+    addTearDown(() => FilePickerPlatform.instance = originalPicker);
+    FilePickerPlatform.instance = _AttachmentPicker();
+    final add = find.text('Add screenshots or ZIP files');
+    await tester.ensureVisible(add);
+    await tester.pumpAndSettle();
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(find.text('logs.zip'), findsNWidgets(2));
     currentSessionIdentifier = 'session-at-send';
     currentSessionVerifier = 'verifier-at-send';
     final sendButton = find.widgetWithText(FilledButton, 'Send');
@@ -425,6 +467,7 @@ void main() {
 
     expect(submittedRequest?.method, 'POST');
     expect(submittedRequest?.url.toString(), '/api/mobile-bug-reports');
+    expect(submittedPayload?['attachments'], hasLength(2));
     expect(submittedPayload?['app_brightness'], 'dark');
     expect(submittedPayload?['severity'], 'high');
     expect(submittedPayload?['app_version'], '1.3.225');

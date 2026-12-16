@@ -2,6 +2,8 @@
 
 Reusable Flutter package for submitting Handrail mobile bug reports.
 
+The report sheet accepts PNG, JPEG and ZIP files. You can attach up to eight items including the optional captured screenshot, with 5 MiB per selected file and 15 MiB total for a batch.
+
 ## Usage
 
 ```yaml

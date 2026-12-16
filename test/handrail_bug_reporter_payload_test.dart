@@ -25,6 +25,9 @@ void main() {
         title: 'Checkout freezes',
         description: 'The checkout screen locks after tapping submit.',
         severity: 'sev3',
+        attachments: [
+          {'filename': 'logs.zip', 'data_url': 'data:application/zip;base64,UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=='},
+        ],
         screenshotBase64: 'png-base64',
         screenshotFilename: 'mobile-screenshot.png',
         screenshotMimeType: 'image/png',
@@ -70,6 +73,9 @@ void main() {
         'issued_at': '2026-08-03T12:00:00.000Z',
         'nonce': 'assertion-nonce-1234567890',
       },
+      'attachments': [
+        {'filename': 'logs.zip', 'data_url': 'data:application/zip;base64,UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=='},
+      ],
       'screenshot_base64': 'png-base64',
       'screenshot_filename': 'mobile-screenshot.png',
       'screenshot_mime_type': 'image/png',

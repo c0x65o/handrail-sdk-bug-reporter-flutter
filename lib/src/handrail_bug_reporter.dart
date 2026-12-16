@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -614,6 +615,78 @@ class _ReportSheetState extends State<_ReportSheet> {
   final _descriptionController = TextEditingController();
   HandrailBugImpact _impact = HandrailBugImpact.moderate;
   late bool _includeScreenshot;
+  bool _picking = false;
+  final _files = <({String name, String mime, Uint8List bytes})>[];
+
+  String? _selectionError(int count, int bytes, bool includeScreenshot) {
+    if (count + (includeScreenshot ? 1 : 0) > 8) {
+      return 'Attach at most 8 files including the screenshot.';
+    }
+    if (includeScreenshot && count > 0) {
+      bytes += base64Decode(widget.screenshotBase64!).length;
+    }
+    return count > 0 && bytes > 15 * 1024 * 1024
+        ? 'Attachments must total at most 15 MiB.'
+        : null;
+  }
+
+  Future<void> _pickFiles() async {
+    setState(() {
+      _picking = true;
+      _errorMessage = null;
+    });
+    try {
+      const types = {
+        'jpg': 'image/jpeg',
+        'jpeg': 'image/jpeg',
+        'png': 'image/png',
+        'zip': 'application/zip',
+      };
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: types.keys.toList(),
+      );
+      if (!mounted || files.isEmpty) return;
+      final next = [..._files];
+      var total = next.fold<int>(0, (sum, file) => sum + file.bytes.length);
+      for (final file in files) {
+        final mime = types[file.extension?.toLowerCase()];
+        final size = await file.length();
+        if (mime == null || size <= 0 || size > 5 * 1024 * 1024) {
+          throw const FormatException(
+            'Choose PNG, JPEG or ZIP files up to 5 MiB each.',
+          );
+        }
+        total += size;
+        final error = _selectionError(
+          next.length + 1,
+          total,
+          _includeScreenshot,
+        );
+        if (error != null) throw FormatException(error);
+        final bytes = await file.readAsBytes();
+        if (size != bytes.length)
+          throw const FormatException('File changed. Choose it again.');
+        next.add((name: file.name, mime: mime, bytes: bytes));
+      }
+      if (mounted) {
+        setState(() {
+          _files
+            ..clear()
+            ..addAll(next);
+        });
+      }
+    } on FormatException catch (error) {
+      if (mounted) setState(() => _errorMessage = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorMessage = 'Could not read the selected files.');
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
   bool _notifyOnResolution = false;
   HandrailBugAutomationPolicy? _automationPolicy;
   bool _automationPolicyLoading = true;
@@ -764,6 +837,14 @@ class _ReportSheetState extends State<_ReportSheet> {
             title: _buildTitle(_descriptionController.text),
             description: _descriptionController.text.trim(),
             impact: _impact,
+            attachments: [
+              for (final file in _files)
+                {
+                  'filename': file.name,
+                  'data_url':
+                      'data:${file.mime};base64,${base64Encode(file.bytes)}',
+                },
+            ],
             screenshotBase64:
                 _includeScreenshot ? widget.screenshotBase64 : null,
             screenshotFilename:
@@ -1202,11 +1283,21 @@ class _ReportSheetState extends State<_ReportSheet> {
                         ),
                         Switch(
                           value: _includeScreenshot,
-                          onChanged: submitting
+                          onChanged: submitting || _picking
                               ? null
                               : (value) {
                                   setState(() {
-                                    _includeScreenshot = value;
+                                    _errorMessage = _selectionError(
+                                      _files.length,
+                                      _files.fold<int>(
+                                        0,
+                                        (sum, file) => sum + file.bytes.length,
+                                      ),
+                                      value,
+                                    );
+                                    if (_errorMessage == null) {
+                                      _includeScreenshot = value;
+                                    }
                                   });
                                 },
                         ),
@@ -1227,12 +1318,47 @@ class _ReportSheetState extends State<_ReportSheet> {
                       reason: widget.screenshotFailureReason!,
                     ),
                   ],
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    onPressed: submitting || _picking ? null : _pickFiles,
+                    icon: const Icon(Icons.attach_file),
+                    label: const Text('Add screenshots or ZIP files'),
+                  ),
+                  Text(
+                    'Up to 8 files including the screenshot · 5 MiB per file · 15 MiB total',
+                    style: TextStyle(color: colors.onSurfaceMuted),
+                  ),
+                  for (final file in _files)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: file.mime == 'application/zip'
+                          ? const Icon(Icons.folder_zip_outlined)
+                          : Image.memory(
+                              file.bytes,
+                              width: 44,
+                              height: 44,
+                              errorBuilder: (_, __, ___) =>
+                                  const Icon(Icons.broken_image_outlined),
+                            ),
+                      title: Text(file.name, overflow: TextOverflow.ellipsis),
+                      trailing: IconButton(
+                        tooltip: 'Remove ${file.name}',
+                        icon: const Icon(Icons.close),
+                        onPressed: submitting || _picking
+                            ? null
+                            : () => setState(() {
+                                  _files.remove(file);
+                                  _errorMessage = null;
+                                }),
+                      ),
+                    ),
                   if (_errorMessage != null) ...[
                     const SizedBox(height: 16),
                     Text(
                       _errorMessage!,
-                      style:
-                          TextStyle(color: Theme.of(context).colorScheme.error),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
                   ],
                   const SizedBox(height: 32),
@@ -1242,7 +1368,7 @@ class _ReportSheetState extends State<_ReportSheet> {
                       style: FilledButton.styleFrom(
                         shape: const StadiumBorder(),
                       ),
-                      onPressed: canSubmit ? _submit : null,
+                      onPressed: canSubmit && !_picking ? _submit : null,
                       child: submitting
                           ? const SizedBox.square(
                               dimension: 18,
